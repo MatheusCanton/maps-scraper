@@ -47,7 +47,7 @@ def scroll_feed(driver: webdriver.Chrome, pause: float = 2.0) -> None:
 
 
 def get_place_links(driver: webdriver.Chrome) -> list:
-    """Return unique place URLs from the feed."""
+    """Return unique (url, feed_name) tuples from the feed."""
     elements = driver.find_elements(By.XPATH, '//a[contains(@href, "/place/")]')
     seen = set()
     links = []
@@ -55,7 +55,8 @@ def get_place_links(driver: webdriver.Chrome) -> list:
         href = el.get_attribute("href")
         if href and href not in seen:
             seen.add(href)
-            links.append(href)
+            feed_name = (el.get_attribute("aria-label") or el.text or "").strip()
+            links.append((href, feed_name))
     return links
 
 
@@ -72,7 +73,7 @@ def extract_text(driver: webdriver.Chrome, selectors: list, default: str = "") -
     return default
 
 
-def scrape_place(driver: webdriver.Chrome, url: str) -> dict:
+def scrape_place(driver: webdriver.Chrome, url: str, feed_name: str = "") -> dict:
     """Navigate to a place detail page and extract all available fields."""
     record = {
         "nome": "",
@@ -91,10 +92,13 @@ def scrape_place(driver: webdriver.Chrome, url: str) -> dict:
             EC.presence_of_element_located((By.CSS_SELECTOR, "h1"))
         )
     except TimeoutException:
+        record["nome"] = feed_name
         return record
 
     # Name
-    record["nome"] = extract_text(driver, ["h1.DUwDvf", "h1"])
+    record["nome"] = extract_text(driver, ["h1.DUwDvf", "h1"]).split(":")[0].strip()
+    if not record["nome"]:
+        record["nome"] = feed_name
 
     # Rating
     record["avaliacao"] = extract_text(
@@ -134,6 +138,7 @@ def scrape_place(driver: webdriver.Chrome, url: str) -> dict:
             label = els[0].get_attribute("aria-label") or ""
             record["telefone"] = (
                 label.replace("Número de telefone:", "")
+                .replace("Telefone:", "")
                 .replace("Phone:", "")
                 .strip()
             )
@@ -191,9 +196,9 @@ def main():
         print(f"✅ Found {len(links)} places. Collecting details...\n")
 
         results = []
-        for i, link in enumerate(links, 1):
+        for i, (link, feed_name) in enumerate(links, 1):
             print(f"  [{i:>3}/{len(links)}] Scraping...", end="\r")
-            record = scrape_place(driver, link)
+            record = scrape_place(driver, link, feed_name)
             if record["nome"]:
                 results.append(record)
             time.sleep(1.2)
